@@ -53,11 +53,13 @@ flowchart LR
 - [x] Migration Flyway V2 (`V2__init_authorization_schema.sql`) validée sur PostgreSQL 18.2.
 - [x] Tests d'étanchéité et preuve formelle d'isolation cross-mosque (110 tests passés).
 
-### 🔹 Milestone 4 : Users & Profiles
-- [ ] Profils utilisateurs enrichis (bio, préférences de notification, ville, langues).
-- [ ] Protection stricte de la vie privée (aucune donnée de localisation fine exposée).
-- [ ] DTOs de consultation publique vs consultation privée.
-- [ ] Tests du cycle de vie du profil.
+### 🔹 Milestone 4 : Users & Profiles & Credential Security
+- [x] Entité JPA `UserProfile` et migration Flyway V3 (`V3__init_user_profiles_schema.sql`).
+- [x] Protection stricte de la vie privée (Privacy-by-Design : aucune donnée GPS fine ni téléphone exposés publiquement).
+- [x] DTOs étanches : `PrivateUserProfileResponse`, `PublicUserProfileResponse`, `UpdateUserProfileRequest`.
+- [x] Endpoints REST `GET /api/v1/users/me`, `PUT /api/v1/users/me`, `GET /api/v1/public/users/{username}` documentés OpenAPI.
+- [x] Gestion du changement de mot de passe sécurisé (`PUT /api/v1/auth/password`) et révocation des sessions actives.
+- [x] Validation complète du cycle de vie du profil (138 tests passés).
 
 ### 🔹 Milestone 5 : Mosques, Imam & Mosque Committee
 - [ ] Entités `Mosque`, `MosqueMember`, `MosqueRole` (`IMAM`, `COMMITTEE_PRESIDENT`, `TREASURER`, `MEMBER`).

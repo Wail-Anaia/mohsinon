@@ -5,6 +5,27 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ---
 
+## [0.5.0-alpha] - 2026-09-11
+
+### Ajouté (Milestone 4 : Users + Profiles & Credential Security — Clôturé)
+- **Modèle de Données & Entité UserProfile (M4.1 - Commit `1696f27`)** : Entité JPA `UserProfile` (1:1 avec `User`) encapsulant bio, avatar, téléphone, langue préférée, et localisation (`GeoLocation`).
+- **Migration Flyway V3 (M4.1)** : Script SQL `V3__init_user_profiles_schema.sql` créant la table `user_profiles` avec clé étrangère en cascade et index sur `user_id` et `city`.
+- **Privacy-by-Design & DTOs Étanches (M4.2 - Commit `3d12697`)** :
+  - `PrivateUserProfileResponse` pour l'utilisateur authentifié (contenant coordonnées complètes et téléphone).
+  - `PublicUserProfileResponse` pour la communauté (exclusion stricte d'email, téléphone, statut de compte, et fourniture d'une localisation approximative `getApproximateLocation()` ~1.1 km).
+  - `UpdateUserProfileRequest` restreint aux champs modifiables sans altération possible des rôles ou de l'identité.
+- **Service Métier UserProfileService (M4.2)** : Service d'application gérant la consultation et la mise à jour transactionnelle des profils avec onboarding lazy.
+- **REST Profile API & OpenAPI (M4.3 - Commit `fec48a6`)** :
+  - `GET /api/v1/users/me` et `PUT /api/v1/users/me` protégés par JWT (résolution exclusive du `userId` via `CurrentUserProvider`).
+  - `GET /api/v1/public/users/{username}` accessible publiquement avec protection contre l'énumération des comptes suspendus/inactifs (404 Not Found).
+  - Documentation OpenAPI complète avec `@Tag`, `@Operation` et `@SecurityRequirement(name = "BearerAuth")`.
+- **Gestion Sécurisée du Mot de Passe (M4.4 - Commit `beae9c1`)** :
+  - `ChangePasswordRequest` et endpoint `PUT /api/v1/auth/password`.
+  - Vérification de l'ancien mot de passe via `passwordEncoder.matches`, ré-encodage BCrypt, et révocation immédiate de toutes les sessions refresh actives via `refreshTokenRepository.revokeAllActiveByUserId`.
+- **Validation Globale & Tests (M4.5)** : 138 tests exécutés avec succès (`mvn clean test`), 0 échec, 0 erreur, 0 ignoré.
+
+---
+
 ## [0.4.0-alpha] - 2026-08-30
 
 ### Ajouté (Milestone 3 : Authorization & Contextual Governance — Clôturé)
