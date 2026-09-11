@@ -11,6 +11,7 @@ import com.mohsinon.modules.identity.domain.UserStatus;
 import com.mohsinon.modules.identity.repository.RefreshTokenRepository;
 import com.mohsinon.modules.identity.repository.UserRepository;
 import com.mohsinon.modules.identity.web.dto.AuthResponse;
+import com.mohsinon.modules.identity.web.dto.ChangePasswordRequest;
 import com.mohsinon.modules.identity.web.dto.LoginRequest;
 import com.mohsinon.modules.identity.web.dto.RefreshTokenRequest;
 import com.mohsinon.modules.identity.web.dto.RegisterRequest;
@@ -176,6 +177,33 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", userId));
         return UserResponse.fromUser(user);
+    }
+
+    /**
+     * Updates the password for an authenticated user and revokes all active refresh tokens.
+     */
+    public void changePassword(UUID userId, ChangePasswordRequest request) {
+        if (userId == null) {
+            throw new IllegalArgumentException("User ID must not be null.");
+        }
+        if (request == null) {
+            throw new IllegalArgumentException("Change password request must not be null.");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+            log.warn("Failed password change attempt for user: {} (incorrect current password)", userId);
+            throw new UnauthorizedException("INVALID_CURRENT_PASSWORD", "The current password provided is incorrect.");
+        }
+
+        String newPasswordHash = passwordEncoder.encode(request.getNewPassword());
+        user.setPasswordHash(newPasswordHash);
+        userRepository.save(user);
+
+        refreshTokenRepository.revokeAllActiveByUserId(userId, Instant.now());
+        log.info("Password changed successfully for user: {}", userId);
     }
 
     private AuthResponse createAuthSession(User user, String ipAddress, String userAgent) {

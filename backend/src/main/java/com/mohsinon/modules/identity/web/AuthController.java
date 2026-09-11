@@ -3,6 +3,7 @@ package com.mohsinon.modules.identity.web;
 import com.mohsinon.core.security.CurrentUserProvider;
 import com.mohsinon.modules.identity.service.AuthService;
 import com.mohsinon.modules.identity.web.dto.AuthResponse;
+import com.mohsinon.modules.identity.web.dto.ChangePasswordRequest;
 import com.mohsinon.modules.identity.web.dto.LoginRequest;
 import com.mohsinon.modules.identity.web.dto.LogoutRequest;
 import com.mohsinon.modules.identity.web.dto.RefreshTokenRequest;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -84,6 +86,15 @@ public class AuthController {
         UUID currentUserId = currentUserProvider.requireCurrentUserId();
         UserResponse response = authService.getProfile(currentUserId);
         return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/password")
+    @SecurityRequirement(name = "BearerAuth")
+    @Operation(summary = "Change authenticated user password", description = "Updates password for current user and revokes all active refresh tokens.")
+    public ResponseEntity<Map<String, String>> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        UUID currentUserId = currentUserProvider.requireCurrentUserId();
+        authService.changePassword(currentUserId, request);
+        return ResponseEntity.ok(Map.of("message", "Password changed successfully."));
     }
 
     private String extractClientIp(HttpServletRequest request) {
