@@ -5,6 +5,32 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ---
 
+## [0.6.0-alpha] - 2026-09-19
+
+### Ajouté (Milestone 5 : Mosques + Local Hub Governance & Memberships — Clôturé)
+- **Modèle de Domaine & Persistance Mosquée (M5.1 - Commit `edb0357`)** :
+  - Entité JPA `Mosque` (dérivant de `BaseEntity`) avec nom, description, adresse, quartier, code postal, coordonnées `@Embedded GeoLocation`, capacité, contacts, statut `MosqueStatus`, `registeredBy`, `verifiedBy` et `verifiedAt`.
+  - Migration Flyway `V4__init_mosques_schema.sql` créant la table `mosques` avec clés étrangères vers `users(id)` et index optimisés (statut, ville, composite statut+ville, localisation spatiale).
+  - Repository `MosqueRepository` avec support de pagination, recherche insensible à la casse et requêtes par bounding box sans PostGIS.
+- **Service Métier & DTOs Étanches (M5.2 - Commit `dc8ae03`)** :
+  - DTOs `CreateMosqueRequest` et `UpdateMosqueRequest` avec validations Bean Validation.
+  - Séparation stricte : `MosqueResponse` (authentifié / interne) vs `PublicMosqueResponse` (public, données d'administration masquées).
+  - Service `MosqueService` / `DefaultMosqueService` appliquant le démarrage forcé en `PENDING_VERIFICATION`, les transitions de cycle de vie (`verify`, `reject`, `deactivate`) et la visibilité exclusive des mosquées `VERIFIED` en public.
+- **REST Mosque API & Recherche Publique (M5.3 - Commit `c6c3350`)** :
+  - `POST /api/v1/mosques` (création sécurisée rattachée à l'utilisateur JWT courant).
+  - `GET /api/v1/mosques/{id}` et `PUT /api/v1/mosques/{id}` protégés par `@authz.canManageMosque` et `@authz.hasPermission`.
+  - `GET /api/v1/public/mosques` et `GET /api/v1/public/mosques/{id}` avec filtrage par ville, rayon kilométrique et masquage complet des données privées/non-vérifiées (404 Not Found).
+  - Documentation OpenAPI complète (`@Tag`, `@Operation`, `@SecurityRequirement`).
+- **Gouvernance Locale & API d'Adhésion (M5.4 - Commit `931c843`)** :
+  - Endpoints `/api/v1/mosques/{mosqueId}/members` (`GET`, `POST`, `DELETE`) pour lister, assigner et révoquer les membres locaux.
+  - Sécurisation via `@PreAuthorize("@authz.hasPermission(principal, 'MOSQUE_MANAGE_MEMBERS', 'MOSQUE', #mosqueId)")`.
+  - Réutilisation intégrale de `MembershipService` (M3) et validation de l'isolation cross-mosque.
+- **Validation Bout-en-Bout & Clôture (M5.5)** :
+  - Test d'intégration complet `MosqueLifecycleIntegrationTest` validant l'ensemble de la chaîne de valeur.
+  - Suite complète : 205 tests exécutés avec succès (`mvn clean test`), 0 échec, 0 erreur, 0 ignoré.
+
+---
+
 ## [0.5.0-alpha] - 2026-09-11
 
 ### Ajouté (Milestone 4 : Users + Profiles & Credential Security — Clôturé)

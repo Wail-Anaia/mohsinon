@@ -61,11 +61,13 @@ flowchart LR
 - [x] Gestion du changement de mot de passe sécurisé (`PUT /api/v1/auth/password`) et révocation des sessions actives.
 - [x] Validation complète du cycle de vie du profil (138 tests passés).
 
-### 🔹 Milestone 5 : Mosques, Imam & Mosque Committee
-- [ ] Entités `Mosque`, `MosqueMember`, `MosqueRole` (`IMAM`, `COMMITTEE_PRESIDENT`, `TREASURER`, `MEMBER`).
-- [ ] Recherche de mosquées (nom, ville, rayon de proximité kilométrique).
-- [ ] Processus de vérification des mosquées (`PENDING`, `VERIFIED`).
-- [ ] Espace d'administration locale pour l'Imam et le Comité.
+### 🔹 Milestone 5 : Mosques, Local Hub Governance & Memberships
+- [x] Entité `Mosque`, `MosqueStatus` et migration Flyway V4 (`V4__init_mosques_schema.sql`).
+- [x] DTOs `CreateMosqueRequest`, `UpdateMosqueRequest`, `MosqueResponse`, `PublicMosqueResponse`.
+- [x] Recherche et découverte publique de mosquées vérifiées (pagination, ville, rayon de proximité géographique).
+- [x] API de gouvernance et de gestion des membres locaux (`/api/v1/mosques/{mosqueId}/members`).
+- [x] Isolation stricte cross-mosque garantie par le moteur d'autorisation M3 (`MOSQUE_MANAGE_MEMBERS`, `@authz`).
+- [x] Validation de bout-en-bout et étanchéité complète (205 tests passés).
 
 ### 🔹 Milestone 6 : Multi-Resource Donations
 - [ ] Entité générique `DonationItem` et catégories : `MONEY`, `CLOTHES`, `FOOD`, `FURNITURE`, `BOOKS`, `EQUIPMENT`, `MATERIAL`, `SERVICE`, `TIME`.
