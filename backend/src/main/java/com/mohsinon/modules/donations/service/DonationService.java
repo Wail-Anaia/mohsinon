@@ -5,6 +5,7 @@ import com.mohsinon.modules.donations.domain.DonationCategory;
 import com.mohsinon.modules.donations.dto.CreateDonationRequest;
 import com.mohsinon.modules.donations.dto.DonationResponse;
 import com.mohsinon.modules.donations.dto.PublicDonationResponse;
+import com.mohsinon.modules.donations.dto.ReserveDonationRequest;
 import com.mohsinon.modules.donations.dto.UpdateDonationRequest;
 import org.springframework.data.domain.Pageable;
 
@@ -41,7 +42,34 @@ public interface DonationService {
     DonationResponse publishDonation(UUID donationId);
 
     /**
-     * Cancels an existing donation. Restricted to the donation owner.
+     * Reserves an available donation for the authenticated beneficiary.
+     *
+     * @param donationId Unique ID of the donation
+     * @param request    Optional reservation details (note)
+     * @return Updated Donation response
+     */
+    DonationResponse reserveDonation(UUID donationId, ReserveDonationRequest request);
+
+    /**
+     * Cancels an active reservation, returning the donation to AVAILABLE status.
+     * Restricted to the assigned beneficiary, donor, associated mosque manager, or admin.
+     *
+     * @param donationId Unique ID of the donation
+     * @return Updated Donation response
+     */
+    DonationResponse cancelReservation(UUID donationId);
+
+    /**
+     * Marks a reserved donation as completed.
+     * Restricted to donor, assigned beneficiary, associated mosque manager, or admin.
+     *
+     * @param donationId Unique ID of the donation
+     * @return Updated Donation response
+     */
+    DonationResponse completeDonation(UUID donationId);
+
+    /**
+     * Cancels an existing donation. Restricted to donor, associated mosque manager, or admin.
      *
      * @param donationId Unique ID of the donation
      * @param reason     Reason for cancellation

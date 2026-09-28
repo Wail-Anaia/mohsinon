@@ -3,9 +3,11 @@ package com.mohsinon.modules.donations.web;
 import com.mohsinon.core.exception.ValidationException;
 import com.mohsinon.core.pagination.PageResponse;
 import com.mohsinon.modules.donations.domain.DonationCategory;
+import com.mohsinon.modules.donations.dto.CancelDonationRequest;
 import com.mohsinon.modules.donations.dto.CreateDonationRequest;
 import com.mohsinon.modules.donations.dto.DonationResponse;
 import com.mohsinon.modules.donations.dto.PublicDonationResponse;
+import com.mohsinon.modules.donations.dto.ReserveDonationRequest;
 import com.mohsinon.modules.donations.dto.UpdateDonationRequest;
 import com.mohsinon.modules.donations.service.DonationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -67,6 +69,66 @@ public class DonationController {
     public ResponseEntity<DonationResponse> updateDonation(@PathVariable("id") UUID id,
                                                            @Valid @RequestBody UpdateDonationRequest request) {
         DonationResponse response = donationService.updateDonation(id, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/v1/donations/{id}/publish")
+    @Operation(
+            summary = "Publish a donation",
+            description = "Publishes a draft donation, making it available to the public. Restricted to the donor.",
+            security = @SecurityRequirement(name = "BearerAuth")
+    )
+    public ResponseEntity<DonationResponse> publishDonation(@PathVariable("id") UUID id) {
+        DonationResponse response = donationService.publishDonation(id);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/v1/donations/{id}/reserve")
+    @Operation(
+            summary = "Reserve a donation",
+            description = "Reserves an available donation for the authenticated beneficiary.",
+            security = @SecurityRequirement(name = "BearerAuth")
+    )
+    public ResponseEntity<DonationResponse> reserveDonation(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody(required = false) ReserveDonationRequest request) {
+        DonationResponse response = donationService.reserveDonation(id, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/v1/donations/{id}/cancel-reservation")
+    @Operation(
+            summary = "Cancel donation reservation",
+            description = "Cancels an active reservation, returning the donation to available status. Restricted to the assigned beneficiary, donor, associated mosque manager, or admin.",
+            security = @SecurityRequirement(name = "BearerAuth")
+    )
+    public ResponseEntity<DonationResponse> cancelReservation(@PathVariable("id") UUID id) {
+        DonationResponse response = donationService.cancelReservation(id);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/v1/donations/{id}/complete")
+    @Operation(
+            summary = "Complete donation handoff",
+            description = "Marks a reserved donation as completed. Restricted to donor, assigned beneficiary, associated mosque manager, or admin.",
+            security = @SecurityRequirement(name = "BearerAuth")
+    )
+    public ResponseEntity<DonationResponse> completeDonation(@PathVariable("id") UUID id) {
+        DonationResponse response = donationService.completeDonation(id);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/api/v1/donations/{id}/cancel")
+    @Operation(
+            summary = "Cancel a donation",
+            description = "Cancels a donation. Restricted to donor, associated mosque manager, or admin.",
+            security = @SecurityRequirement(name = "BearerAuth")
+    )
+    public ResponseEntity<DonationResponse> cancelDonation(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody(required = false) CancelDonationRequest request) {
+        String reason = request != null ? request.getReason() : null;
+        DonationResponse response = donationService.cancelDonation(id, reason);
         return ResponseEntity.ok(response);
     }
 

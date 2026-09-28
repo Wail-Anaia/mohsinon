@@ -16,7 +16,9 @@ import com.mohsinon.modules.donations.domain.DonationCategory;
 import com.mohsinon.modules.donations.domain.DonationStatus;
 import com.mohsinon.modules.donations.domain.ItemCondition;
 import com.mohsinon.modules.donations.domain.PickupMode;
+import com.mohsinon.modules.donations.dto.CancelDonationRequest;
 import com.mohsinon.modules.donations.dto.CreateDonationRequest;
+import com.mohsinon.modules.donations.dto.ReserveDonationRequest;
 import com.mohsinon.modules.donations.dto.UpdateDonationRequest;
 import com.mohsinon.modules.donations.repository.DonationRepository;
 import com.mohsinon.modules.identity.domain.User;
@@ -100,6 +102,7 @@ class DonationControllerIntegrationTest {
 
     private Mosque mosqueA;
     private Mosque mosqueB;
+    private Mosque unverifiedMosque;
 
     private Donation draftDonation;
     private Donation availableDonationParis;
@@ -166,6 +169,9 @@ class DonationControllerIntegrationTest {
         mosqueB = mosqueRepository.save(mosqueB);
 
         membershipRepository.save(new Membership(imamB.getId(), "MOSQUE", mosqueB.getId(), MembershipRole.IMAM, null));
+
+        unverifiedMosque = new Mosque("Mosquée Non Validée", "5 Rue Test", GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId());
+        unverifiedMosque = mosqueRepository.save(unverifiedMosque);
 
         // Seed Donations
         // 1. Draft donation
@@ -390,10 +396,240 @@ class DonationControllerIntegrationTest {
                 .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
     }
 
-    // --- 4. Public Endpoints & Privacy-by-Design ---
+    // --- 4. Lifecycle: Publish, Reserve, Cancel Reservation, Complete, Cancel ---
 
     @Test
-    @DisplayName("14. GET /api/v1/public/donations/{id} for AVAILABLE donation returns 200 OK without private identity fields")
+    @DisplayName("14. POST /api/v1/donations/{id}/publish by donor owner transitions DRAFT to AVAILABLE")
+    void publishDonationByOwner() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + draftDonation.getId() + "/publish")
+                        .header("Authorization", "Bearer " + tokenDonor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("AVAILABLE")))
+                .andExpect(jsonPath("$.publishedAt", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("15. POST /api/v1/donations/{id}/publish by non-owner returns 403 Forbidden")
+    void publishDonationByNonOwnerForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + draftDonation.getId() + "/publish")
+                        .header("Authorization", "Bearer " + tokenUnrelated))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("16. POST /api/v1/donations/{id}/publish for MOSQUE_RELAY on unverified mosque returns 400 Bad Request")
+    void publishDonationUnverifiedMosqueFails() throws Exception {
+        Donation unverifiedRelayDonation = new Donation("Unverified Relay Item", "Desc", DonationCategory.CLOTHES,
+                ItemCondition.GOOD, PickupMode.MOSQUE_RELAY, 1, "piece",
+                GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId(), unverifiedMosque.getId());
+        unverifiedRelayDonation = donationRepository.save(unverifiedRelayDonation);
+
+        mockMvc.perform(post("/api/v1/donations/" + unverifiedRelayDonation.getId() + "/publish")
+                        .header("Authorization", "Bearer " + tokenDonor))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode", is("VALIDATION_FAILED")));
+    }
+
+    @Test
+    @DisplayName("17. POST /api/v1/donations/{id}/reserve by beneficiary user transitions AVAILABLE to RESERVED")
+    void reserveDonationByBeneficiary() throws Exception {
+        ReserveDonationRequest req = new ReserveDonationRequest("I will pick up this afternoon");
+
+        mockMvc.perform(post("/api/v1/donations/" + availableDonationParis.getId() + "/reserve")
+                        .header("Authorization", "Bearer " + tokenBeneficiary)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("RESERVED")))
+                .andExpect(jsonPath("$.beneficiaryId", is(beneficiaryUser.getId().toString())))
+                .andExpect(jsonPath("$.reservedAt", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("18. POST /api/v1/donations/{id}/reserve by donor owner returns 500/400 (donor cannot reserve own donation)")
+    void reserveDonationByDonorOwnerFails() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + availableDonationParis.getId() + "/reserve")
+                        .header("Authorization", "Bearer " + tokenDonor))
+                .andExpect(status().is5xxServerError()); // Throws IllegalArgumentException handled as internal/error
+    }
+
+    @Test
+    @DisplayName("19. POST /api/v1/donations/{id}/reserve (unauthenticated) returns 401 Unauthorized")
+    void reserveDonationUnauthenticated() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + availableDonationParis.getId() + "/reserve"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));
+    }
+
+    @Test
+    @DisplayName("20. POST /api/v1/donations/{id}/cancel-reservation by assigned beneficiary returns to AVAILABLE")
+    void cancelReservationByBeneficiary() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/cancel-reservation")
+                        .header("Authorization", "Bearer " + tokenBeneficiary))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("AVAILABLE")))
+                .andExpect(jsonPath("$.beneficiaryId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("21. POST /api/v1/donations/{id}/cancel-reservation by donor owner returns to AVAILABLE")
+    void cancelReservationByDonor() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/cancel-reservation")
+                        .header("Authorization", "Bearer " + tokenDonor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("AVAILABLE")));
+    }
+
+    @Test
+    @DisplayName("22. POST /api/v1/donations/{id}/cancel-reservation by Imam A on Mosque A's donation returns 200 OK")
+    void cancelReservationByMosqueManager() throws Exception {
+        // Create a reserved donation on Mosque A
+        Donation mosqueAReserved = new Donation("Mosque A Rugs", "Rugs", DonationCategory.MATERIAL,
+                ItemCondition.GOOD, PickupMode.MOSQUE_RELAY, 2, "pieces",
+                GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId(), mosqueA.getId());
+        mosqueAReserved.publish();
+        mosqueAReserved.reserve(beneficiaryUser.getId());
+        mosqueAReserved = donationRepository.save(mosqueAReserved);
+
+        mockMvc.perform(post("/api/v1/donations/" + mosqueAReserved.getId() + "/cancel-reservation")
+                        .header("Authorization", "Bearer " + tokenImamA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("AVAILABLE")));
+    }
+
+    @Test
+    @DisplayName("23. CROSS-MOSQUE ISOLATION: Imam B cannot cancel reservation on Mosque A's donation (returns 403 Forbidden)")
+    void cancelReservationCrossMosqueForbidden() throws Exception {
+        Donation mosqueAReserved = new Donation("Mosque A Rugs", "Rugs", DonationCategory.MATERIAL,
+                ItemCondition.GOOD, PickupMode.MOSQUE_RELAY, 2, "pieces",
+                GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId(), mosqueA.getId());
+        mosqueAReserved.publish();
+        mosqueAReserved.reserve(beneficiaryUser.getId());
+        mosqueAReserved = donationRepository.save(mosqueAReserved);
+
+        mockMvc.perform(post("/api/v1/donations/" + mosqueAReserved.getId() + "/cancel-reservation")
+                        .header("Authorization", "Bearer " + tokenImamB))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("24. POST /api/v1/donations/{id}/cancel-reservation by unrelated user returns 403 Forbidden")
+    void cancelReservationByUnrelatedUserForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/cancel-reservation")
+                        .header("Authorization", "Bearer " + tokenUnrelated))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("25. POST /api/v1/donations/{id}/complete by donor transitions RESERVED to COMPLETED")
+    void completeDonationByDonor() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenDonor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("COMPLETED")))
+                .andExpect(jsonPath("$.completedAt", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("26. POST /api/v1/donations/{id}/complete by assigned beneficiary transitions RESERVED to COMPLETED")
+    void completeDonationByBeneficiary() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenBeneficiary))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("COMPLETED")))
+                .andExpect(jsonPath("$.completedAt", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("27. POST /api/v1/donations/{id}/complete by Imam A on Mosque A's relay donation returns 200 OK")
+    void completeDonationByMosqueManager() throws Exception {
+        Donation mosqueAReserved = new Donation("Mosque A Rugs", "Rugs", DonationCategory.MATERIAL,
+                ItemCondition.GOOD, PickupMode.MOSQUE_RELAY, 2, "pieces",
+                GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId(), mosqueA.getId());
+        mosqueAReserved.publish();
+        mosqueAReserved.reserve(beneficiaryUser.getId());
+        mosqueAReserved = donationRepository.save(mosqueAReserved);
+
+        mockMvc.perform(post("/api/v1/donations/" + mosqueAReserved.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenImamA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("COMPLETED")));
+    }
+
+    @Test
+    @DisplayName("28. CROSS-MOSQUE ISOLATION: Imam B cannot complete Mosque A's donation (returns 403 Forbidden)")
+    void completeDonationCrossMosqueForbidden() throws Exception {
+        Donation mosqueAReserved = new Donation("Mosque A Rugs", "Rugs", DonationCategory.MATERIAL,
+                ItemCondition.GOOD, PickupMode.MOSQUE_RELAY, 2, "pieces",
+                GeoLocation.of(48.8566, 2.3522, "Paris", "FR"), donorUser.getId(), mosqueA.getId());
+        mosqueAReserved.publish();
+        mosqueAReserved.reserve(beneficiaryUser.getId());
+        mosqueAReserved = donationRepository.save(mosqueAReserved);
+
+        mockMvc.perform(post("/api/v1/donations/" + mosqueAReserved.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenImamB))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("29. POST /api/v1/donations/{id}/complete by unrelated user returns 403 Forbidden")
+    void completeDonationByUnrelatedUserForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + reservedDonation.getId() + "/complete")
+                        .header("Authorization", "Bearer " + tokenUnrelated))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("30. POST /api/v1/donations/{id}/cancel by donor transitions to CANCELLED with reason")
+    void cancelDonationByDonor() throws Exception {
+        CancelDonationRequest req = new CancelDonationRequest("Item given away locally");
+
+        mockMvc.perform(post("/api/v1/donations/" + draftDonation.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + tokenDonor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("CANCELLED")))
+                .andExpect(jsonPath("$.cancellationReason", is("Item given away locally")))
+                .andExpect(jsonPath("$.cancelledAt", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("31. POST /api/v1/donations/{id}/cancel by Imam A on Mosque A's relay donation returns 200 OK")
+    void cancelDonationByMosqueManager() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + mosqueADonation.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + tokenImamA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("CANCELLED")));
+    }
+
+    @Test
+    @DisplayName("32. CROSS-MOSQUE ISOLATION: Imam B cannot cancel Mosque A's donation (returns 403 Forbidden)")
+    void cancelDonationCrossMosqueForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + mosqueADonation.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + tokenImamB))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    @Test
+    @DisplayName("33. POST /api/v1/donations/{id}/cancel by unrelated user returns 403 Forbidden")
+    void cancelDonationByUnrelatedUserForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/donations/" + draftDonation.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + tokenUnrelated))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN_OPERATION")));
+    }
+
+    // --- 5. Public Endpoints & Privacy-by-Design ---
+
+    @Test
+    @DisplayName("34. GET /api/v1/public/donations/{id} for AVAILABLE donation returns 200 OK without private identity fields")
     void getPublicDonationAvailableSucceeds() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations/" + availableDonationParis.getId()))
                 .andExpect(status().isOk())
@@ -409,7 +645,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("15. GET /api/v1/public/donations/{id} for DRAFT donation returns 404 Not Found")
+    @DisplayName("35. GET /api/v1/public/donations/{id} for DRAFT donation returns 404 Not Found")
     void getPublicDonationDraftReturns404() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations/" + draftDonation.getId()))
                 .andExpect(status().isNotFound())
@@ -417,7 +653,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("16. GET /api/v1/public/donations/{id} for RESERVED donation returns 404 Not Found")
+    @DisplayName("36. GET /api/v1/public/donations/{id} for RESERVED donation returns 404 Not Found")
     void getPublicDonationReservedReturns404() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations/" + reservedDonation.getId()))
                 .andExpect(status().isNotFound())
@@ -425,7 +661,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("17. GET /api/v1/public/donations/{id} for COMPLETED donation returns 404 Not Found")
+    @DisplayName("37. GET /api/v1/public/donations/{id} for COMPLETED donation returns 404 Not Found")
     void getPublicDonationCompletedReturns404() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations/" + completedDonation.getId()))
                 .andExpect(status().isNotFound())
@@ -433,7 +669,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("18. GET /api/v1/public/donations/{id} for CANCELLED donation returns 404 Not Found")
+    @DisplayName("38. GET /api/v1/public/donations/{id} for CANCELLED donation returns 404 Not Found")
     void getPublicDonationCancelledReturns404() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations/" + cancelledDonation.getId()))
                 .andExpect(status().isNotFound())
@@ -441,7 +677,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("19. GET /api/v1/public/donations should return only AVAILABLE donations")
+    @DisplayName("39. GET /api/v1/public/donations should return only AVAILABLE donations")
     void listPublicDonationsReturnsOnlyAvailable() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations"))
                 .andExpect(status().isOk())
@@ -455,7 +691,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("20. GET /api/v1/public/donations?category=FOOD should return only food donations")
+    @DisplayName("40. GET /api/v1/public/donations?category=FOOD should return only food donations")
     void searchPublicDonationsByCategory() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations")
                         .param("category", "FOOD"))
@@ -466,7 +702,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("21. GET /api/v1/public/donations?city=Paris should return only Paris donations")
+    @DisplayName("41. GET /api/v1/public/donations?city=Paris should return only Paris donations")
     void searchPublicDonationsByCity() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations")
                         .param("city", "Paris"))
@@ -477,7 +713,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("22. GET /api/v1/public/donations with radius parameters should return donations within radius")
+    @DisplayName("42. GET /api/v1/public/donations with radius parameters should return donations within radius")
     void searchPublicDonationsInRadius() throws Exception {
         // Paris coordinates ~ Lat 48.8566, Lon 2.3522
         mockMvc.perform(get("/api/v1/public/donations")
@@ -490,7 +726,7 @@ class DonationControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("23. GET /api/v1/public/donations with partial geo parameters (e.g. only lat) returns 400 Bad Request")
+    @DisplayName("43. GET /api/v1/public/donations with partial geo parameters (e.g. only lat) returns 400 Bad Request")
     void searchPublicDonationsPartialGeoParametersReturns400() throws Exception {
         mockMvc.perform(get("/api/v1/public/donations")
                         .param("lat", "48.8566"))

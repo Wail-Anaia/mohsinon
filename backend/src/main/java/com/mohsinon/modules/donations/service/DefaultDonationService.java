@@ -3,6 +3,7 @@ package com.mohsinon.modules.donations.service;
 import com.mohsinon.core.domain.GeoLocation;
 import com.mohsinon.core.exception.ForbiddenException;
 import com.mohsinon.core.exception.ResourceNotFoundException;
+import com.mohsinon.core.exception.ValidationException;
 import com.mohsinon.core.pagination.PageResponse;
 import com.mohsinon.core.security.CurrentUserProvider;
 import com.mohsinon.core.security.authorization.model.PermissionType;
@@ -16,8 +17,10 @@ import com.mohsinon.modules.donations.domain.PickupMode;
 import com.mohsinon.modules.donations.dto.CreateDonationRequest;
 import com.mohsinon.modules.donations.dto.DonationResponse;
 import com.mohsinon.modules.donations.dto.PublicDonationResponse;
+import com.mohsinon.modules.donations.dto.ReserveDonationRequest;
 import com.mohsinon.modules.donations.dto.UpdateDonationRequest;
 import com.mohsinon.modules.donations.repository.DonationRepository;
+import com.mohsinon.modules.mosques.domain.Mosque;
 import com.mohsinon.modules.mosques.repository.MosqueRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -175,9 +178,78 @@ public class DefaultDonationService implements DonationService {
             throw new ForbiddenException("You do not have permission to publish this donation.");
         }
 
+        validateMosqueRelayVerification(donation);
+
         donation.publish();
         Donation saved = donationRepository.save(donation);
         log.info("Donation '{}' (ID: {}) published to AVAILABLE status by owner {}", saved.getTitle(), saved.getId(), currentUserId);
+
+        return DonationResponse.from(saved);
+    }
+
+    @Override
+    public DonationResponse reserveDonation(UUID donationId, ReserveDonationRequest request) {
+        if (donationId == null) {
+            throw new IllegalArgumentException("Donation ID must not be null.");
+        }
+
+        Donation donation = donationRepository.findById(donationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
+
+        UUID currentUserId = currentUserProvider.requireCurrentUserId();
+        if (donation.getDonorId().equals(currentUserId)) {
+            throw new IllegalArgumentException("Donor cannot reserve their own donation.");
+        }
+
+        validateMosqueRelayVerification(donation);
+
+        donation.reserve(currentUserId);
+        Donation saved = donationRepository.save(donation);
+        log.info("Donation '{}' (ID: {}) reserved by beneficiary {}", saved.getTitle(), saved.getId(), currentUserId);
+
+        return DonationResponse.from(saved);
+    }
+
+    @Override
+    public DonationResponse cancelReservation(UUID donationId) {
+        if (donationId == null) {
+            throw new IllegalArgumentException("Donation ID must not be null.");
+        }
+
+        Donation donation = donationRepository.findById(donationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
+
+        UUID currentUserId = currentUserProvider.requireCurrentUserId();
+        if (!canCancelReservation(donation, currentUserId)) {
+            log.warn("User {} denied permission to cancel reservation for donation {}", currentUserId, donationId);
+            throw new ForbiddenException("You do not have permission to cancel this reservation.");
+        }
+
+        donation.cancelReservation();
+        Donation saved = donationRepository.save(donation);
+        log.info("Reservation on donation '{}' (ID: {}) cancelled by user {}", saved.getTitle(), saved.getId(), currentUserId);
+
+        return DonationResponse.from(saved);
+    }
+
+    @Override
+    public DonationResponse completeDonation(UUID donationId) {
+        if (donationId == null) {
+            throw new IllegalArgumentException("Donation ID must not be null.");
+        }
+
+        Donation donation = donationRepository.findById(donationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
+
+        UUID currentUserId = currentUserProvider.requireCurrentUserId();
+        if (!canCompleteDonation(donation, currentUserId)) {
+            log.warn("User {} denied permission to complete donation {}", currentUserId, donationId);
+            throw new ForbiddenException("You do not have permission to complete this donation.");
+        }
+
+        donation.complete();
+        Donation saved = donationRepository.save(donation);
+        log.info("Donation '{}' (ID: {}) marked as COMPLETED by user {}", saved.getTitle(), saved.getId(), currentUserId);
 
         return DonationResponse.from(saved);
     }
@@ -192,16 +264,26 @@ public class DefaultDonationService implements DonationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
 
         UUID currentUserId = currentUserProvider.requireCurrentUserId();
-        if (!donation.getDonorId().equals(currentUserId)) {
-            log.warn("User {} attempted to cancel donation {} owned by {}", currentUserId, donationId, donation.getDonorId());
+        if (!canCancelDonation(donation, currentUserId)) {
+            log.warn("User {} denied permission to cancel donation {}", currentUserId, donationId);
             throw new ForbiddenException("You do not have permission to cancel this donation.");
         }
 
         donation.cancel(reason);
         Donation saved = donationRepository.save(donation);
-        log.info("Donation '{}' (ID: {}) CANCELLED by owner {}", saved.getTitle(), saved.getId(), currentUserId);
+        log.info("Donation '{}' (ID: {}) CANCELLED by user {}", saved.getTitle(), saved.getId(), currentUserId);
 
         return DonationResponse.from(saved);
+    }
+
+    private void validateMosqueRelayVerification(Donation donation) {
+        if (donation.getPickupMode() == PickupMode.MOSQUE_RELAY && donation.getMosqueId() != null) {
+            Mosque mosque = mosqueRepository.findById(donation.getMosqueId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Mosque", donation.getMosqueId()));
+            if (!mosque.isVerified()) {
+                throw new ValidationException("Associated mosque must be verified for MOSQUE_RELAY donations.");
+            }
+        }
     }
 
     @Override
@@ -231,6 +313,51 @@ public class DefaultDonationService implements DonationService {
             return true;
         }
         if (donation.getBeneficiaryId() != null && donation.getBeneficiaryId().equals(userId)) {
+            return true;
+        }
+        if (donation.getMosqueId() != null) {
+            return authorizationService.hasPermission(userId, PermissionType.DONATION_MANAGE, ResourceContext.mosque(donation.getMosqueId()));
+        }
+        return false;
+    }
+
+    private boolean canCancelReservation(Donation donation, UUID userId) {
+        if (authorizationService.isAdmin(userId)) {
+            return true;
+        }
+        if (donation.getDonorId().equals(userId)) {
+            return true;
+        }
+        if (donation.getBeneficiaryId() != null && donation.getBeneficiaryId().equals(userId)) {
+            return true;
+        }
+        if (donation.getMosqueId() != null) {
+            return authorizationService.hasPermission(userId, PermissionType.DONATION_MANAGE, ResourceContext.mosque(donation.getMosqueId()));
+        }
+        return false;
+    }
+
+    private boolean canCompleteDonation(Donation donation, UUID userId) {
+        if (authorizationService.isAdmin(userId)) {
+            return true;
+        }
+        if (donation.getDonorId().equals(userId)) {
+            return true;
+        }
+        if (donation.getBeneficiaryId() != null && donation.getBeneficiaryId().equals(userId)) {
+            return true;
+        }
+        if (donation.getMosqueId() != null) {
+            return authorizationService.hasPermission(userId, PermissionType.DONATION_MANAGE, ResourceContext.mosque(donation.getMosqueId()));
+        }
+        return false;
+    }
+
+    private boolean canCancelDonation(Donation donation, UUID userId) {
+        if (authorizationService.isAdmin(userId)) {
+            return true;
+        }
+        if (donation.getDonorId().equals(userId)) {
             return true;
         }
         if (donation.getMosqueId() != null) {
