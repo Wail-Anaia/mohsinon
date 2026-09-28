@@ -5,6 +5,7 @@ import com.mohsinon.core.exception.ForbiddenException;
 import com.mohsinon.core.exception.ResourceNotFoundException;
 import com.mohsinon.core.pagination.PageResponse;
 import com.mohsinon.core.security.CurrentUserProvider;
+import com.mohsinon.core.security.authorization.service.AuthorizationService;
 import com.mohsinon.modules.donations.domain.Donation;
 import com.mohsinon.modules.donations.domain.DonationCategory;
 import com.mohsinon.modules.donations.domain.DonationStatus;
@@ -50,6 +51,9 @@ class DonationServiceTest {
 
     @Mock
     private CurrentUserProvider currentUserProvider;
+
+    @Mock
+    private AuthorizationService authorizationService;
 
     @InjectMocks
     private DefaultDonationService donationService;
@@ -256,9 +260,10 @@ class DonationServiceTest {
     }
 
     @Test
-    @DisplayName("10. Should retrieve full donation response by ID for authenticated use")
-    void shouldGetDonationById() {
+    @DisplayName("10. Should retrieve full donation response by ID when caller is owner")
+    void shouldGetDonationByIdWhenOwner() {
         when(donationRepository.findById(donationId)).thenReturn(Optional.of(draftDonation));
+        when(currentUserProvider.requireCurrentUserId()).thenReturn(donorId);
 
         DonationResponse response = donationService.getDonationById(donationId);
 
@@ -266,6 +271,63 @@ class DonationServiceTest {
         assertThat(response.getId()).isEqualTo(donationId);
         assertThat(response.getDonorId()).isEqualTo(donorId);
         assertThat(response.getStatus()).isEqualTo(DonationStatus.DRAFT);
+    }
+
+    @Test
+    @DisplayName("10b. Should retrieve full donation response by ID when caller is assigned beneficiary")
+    void shouldGetDonationByIdWhenBeneficiary() {
+        UUID beneficiaryId = UUID.randomUUID();
+        draftDonation.setBeneficiaryId(beneficiaryId);
+        when(donationRepository.findById(donationId)).thenReturn(Optional.of(draftDonation));
+        when(currentUserProvider.requireCurrentUserId()).thenReturn(beneficiaryId);
+
+        DonationResponse response = donationService.getDonationById(donationId);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getBeneficiaryId()).isEqualTo(beneficiaryId);
+    }
+
+    @Test
+    @DisplayName("10c. Should retrieve full donation response by ID when caller is mosque manager of associated mosque")
+    void shouldGetDonationByIdWhenMosqueManager() {
+        UUID mosqueManagerId = UUID.randomUUID();
+        when(donationRepository.findById(donationId)).thenReturn(Optional.of(draftDonation));
+        when(currentUserProvider.requireCurrentUserId()).thenReturn(mosqueManagerId);
+        when(authorizationService.hasPermission(eq(mosqueManagerId), eq(com.mohsinon.core.security.authorization.model.PermissionType.DONATION_MANAGE), any(com.mohsinon.core.security.authorization.model.ResourceContext.class)))
+                .thenReturn(true);
+
+        DonationResponse response = donationService.getDonationById(donationId);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getId()).isEqualTo(donationId);
+    }
+
+    @Test
+    @DisplayName("10d. Should deny access to private donation details when caller is unrelated user")
+    void shouldDenyPrivateDonationAccessToUnrelatedUser() {
+        when(donationRepository.findById(donationId)).thenReturn(Optional.of(draftDonation));
+        when(currentUserProvider.requireCurrentUserId()).thenReturn(otherUserId);
+        when(authorizationService.isAdmin(otherUserId)).thenReturn(false);
+        when(authorizationService.hasPermission(eq(otherUserId), eq(com.mohsinon.core.security.authorization.model.PermissionType.DONATION_MANAGE), any(com.mohsinon.core.security.authorization.model.ResourceContext.class)))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> donationService.getDonationById(donationId))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("permission to view private details");
+    }
+
+    @Test
+    @DisplayName("10e. Should retrieve full donation response by ID when caller is platform admin")
+    void shouldGetDonationByIdWhenAdmin() {
+        UUID adminId = UUID.randomUUID();
+        when(donationRepository.findById(donationId)).thenReturn(Optional.of(draftDonation));
+        when(currentUserProvider.requireCurrentUserId()).thenReturn(adminId);
+        when(authorizationService.isAdmin(adminId)).thenReturn(true);
+
+        DonationResponse response = donationService.getDonationById(donationId);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getId()).isEqualTo(donationId);
     }
 
     @Test

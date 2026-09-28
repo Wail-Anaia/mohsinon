@@ -5,6 +5,9 @@ import com.mohsinon.core.exception.ForbiddenException;
 import com.mohsinon.core.exception.ResourceNotFoundException;
 import com.mohsinon.core.pagination.PageResponse;
 import com.mohsinon.core.security.CurrentUserProvider;
+import com.mohsinon.core.security.authorization.model.PermissionType;
+import com.mohsinon.core.security.authorization.model.ResourceContext;
+import com.mohsinon.core.security.authorization.service.AuthorizationService;
 import com.mohsinon.modules.donations.domain.Donation;
 import com.mohsinon.modules.donations.domain.DonationCategory;
 import com.mohsinon.modules.donations.domain.DonationStatus;
@@ -36,13 +39,16 @@ public class DefaultDonationService implements DonationService {
     private final DonationRepository donationRepository;
     private final MosqueRepository mosqueRepository;
     private final CurrentUserProvider currentUserProvider;
+    private final AuthorizationService authorizationService;
 
     public DefaultDonationService(DonationRepository donationRepository,
                                   MosqueRepository mosqueRepository,
-                                  CurrentUserProvider currentUserProvider) {
+                                  CurrentUserProvider currentUserProvider,
+                                  AuthorizationService authorizationService) {
         this.donationRepository = donationRepository;
         this.mosqueRepository = mosqueRepository;
         this.currentUserProvider = currentUserProvider;
+        this.authorizationService = authorizationService;
     }
 
     @Override
@@ -208,7 +214,29 @@ public class DefaultDonationService implements DonationService {
         Donation donation = donationRepository.findById(donationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
 
+        UUID currentUserId = currentUserProvider.requireCurrentUserId();
+        if (!canAccessPrivateDonation(donation, currentUserId)) {
+            log.warn("User {} denied access to private details of donation {}", currentUserId, donationId);
+            throw new ForbiddenException("You do not have permission to view private details of this donation.");
+        }
+
         return DonationResponse.from(donation);
+    }
+
+    private boolean canAccessPrivateDonation(Donation donation, UUID userId) {
+        if (authorizationService.isAdmin(userId)) {
+            return true;
+        }
+        if (donation.getDonorId().equals(userId)) {
+            return true;
+        }
+        if (donation.getBeneficiaryId() != null && donation.getBeneficiaryId().equals(userId)) {
+            return true;
+        }
+        if (donation.getMosqueId() != null) {
+            return authorizationService.hasPermission(userId, PermissionType.DONATION_MANAGE, ResourceContext.mosque(donation.getMosqueId()));
+        }
+        return false;
     }
 
     @Override
