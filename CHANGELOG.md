@@ -5,6 +5,33 @@ Le format est basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/)
 
 ---
 
+## [0.7.0-alpha] - 2026-10-21
+
+### Ajouté (Milestone 6 : Multi-Resource Donations & Resource Sharing — Clôturé)
+- **Modèle de Domaine & Persistance Don (M6.1 - Commit `9d6b693`)** :
+  - Entité JPA `Donation` (dérivant de `BaseEntity` avec verrouillage optimiste `@Version` et `@Embedded GeoLocation`).
+  - Enums `DonationCategory` (9 catégories : `MONEY`, `FOOD`, `CLOTHES`, `FURNITURE`, `BOOKS`, `EQUIPMENT`, `MATERIAL`, `SERVICE`, `TIME`), `DonationStatus` (`DRAFT`, `AVAILABLE`, `RESERVED`, `COMPLETED`, `CANCELLED`), `ItemCondition` et `PickupMode` (`DIRECT`, `MOSQUE_RELAY`).
+  - Migration Flyway `V5__init_donations_schema.sql` (table `donations`, index de performance et contraintes d'intégrité vers `users` et `mosques`).
+  - Repository `DonationRepository` avec pagination par statut, catégorie, ville et géolocalisation par bounding box sans PostGIS.
+- **Service Métier & DTOs Étanches (M6.2 - Commit `619d7fd`)** :
+  - DTOs `CreateDonationRequest`, `UpdateDonationRequest`, `ReserveDonationRequest`.
+  - Séparation stricte : `DonationResponse` (authentifié / interne) vs `PublicDonationResponse` (public, masquage complet de l'identité du donateur, bénéficiaire, motif d'annulation et coordonnées fines).
+  - Service `DonationService` / `DefaultDonationService` résolvant le donateur depuis le JWT courant.
+- **REST Donation API & Découverte Publique (M6.3 - Commit `d31cd05`)** :
+  - Endpoints authentifiés `POST /api/v1/donations`, `GET /api/v1/donations/{id}` et `PUT /api/v1/donations/{id}`.
+  - Endpoints publics `GET /api/v1/public/donations` et `GET /api/v1/public/donations/{id}` restreints aux seuls dons `AVAILABLE` (404 Not Found sur les autres statuts).
+  - Recherche par catégorie, ville et proximité géographique (rayon en km).
+- **Cycle de Vie, Réservation & Gouvernance (M6.4 - Commit `9d86034`)** :
+  - DTO `CancelDonationRequest`.
+  - Endpoints de transition : `POST /api/v1/donations/{id}/publish`, `/reserve`, `/cancel-reservation`, `/complete`, `/cancel`.
+  - Contrôle d'éligibilité : le mode relais mosquée `MOSQUE_RELAY` impose que la mosquée associée soit `VERIFIED`.
+  - Gouvernance M3 et isolation cross-mosque : seuls les gestionnaires de la mosquée rattachée disposant de la permission `DONATION_MANAGE` peuvent intervenir sur un don relais. Les dons directs restent strictement inaccessibles aux gestionnaires de mosquées.
+- **Validation Bout-en-Bout & Clôture (M6.5)** :
+  - Test d'intégration complet `DonationLifecycleIntegrationTest` vérifiant toute la chaîne : création DRAFT $\rightarrow$ tentative sur mosquée non vérifiée bloquée $\rightarrow$ publication sur mosquée vérifiée $\rightarrow$ découverte publique $\rightarrow$ réservation $\rightarrow$ étanchéité publique $\rightarrow$ annulation de réservation $\rightarrow$ ré-apparition publique $\rightarrow$ complétion $\rightarrow$ étanchéité des dons directs.
+  - Suite complète : 304 tests exécutés avec succès (`mvn test`), 0 échec, 0 erreur, 0 ignoré.
+
+---
+
 ## [0.6.0-alpha] - 2026-09-19
 
 ### Ajouté (Milestone 5 : Mosques + Local Hub Governance & Memberships — Clôturé)

@@ -70,10 +70,12 @@ flowchart LR
 - [x] Validation de bout-en-bout et étanchéité complète (205 tests passés).
 
 ### 🔹 Milestone 6 : Multi-Resource Donations
-- [ ] Entité générique `DonationItem` et catégories : `MONEY`, `CLOTHES`, `FOOD`, `FURNITURE`, `BOOKS`, `EQUIPMENT`, `MATERIAL`, `SERVICE`, `TIME`.
-- [ ] Cycle d'attribution et de remise de don.
-- [ ] Point relais à la mosquée ou échange direct.
-- [ ] Validation de réception et traçabilité.
+- [x] Entité générique `Donation` et catégories : `MONEY`, `CLOTHES`, `FOOD`, `FURNITURE`, `BOOKS`, `EQUIPMENT`, `MATERIAL`, `SERVICE`, `TIME`.
+- [x] Cycle de vie complet : `DRAFT` $\rightarrow$ `AVAILABLE` $\rightarrow$ `RESERVED` $\rightarrow$ `COMPLETED` / `CANCELLED` avec verrouillage optimiste `@Version`.
+- [x] Point relais à la mosquée (`MOSQUE_RELAY` vérifié) ou échange direct (`DIRECT`).
+- [x] DTOs étanches et Privacy-by-Design (`PublicDonationResponse` sans coordonnées fines ni PII).
+- [x] API REST de recherche, géolocalisation et cycle de vie (`/api/v1/donations`, `/api/v1/public/donations`).
+- [x] Validation de bout-en-bout et étanchéité complète (304 tests passés).
 
 ### 🔹 Milestone 7 : Volunteers & Skills
 - [ ] Taxonomie des compétences (`Skill`, `UserSkill`, niveaux de `BEGINNER` à `MASTER`).

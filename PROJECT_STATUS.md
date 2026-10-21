@@ -1,7 +1,7 @@
 # ÉTAT D'AVANCEMENT DU PROJET (PROJECT_STATUS.md) — MOHSINON
 
-**Dernière mise à jour :** 19 Septembre 2026  
-**Statut Global :** **Milestone 5 Terminé, Validé & Clôturé** 🚀  
+**Dernière mise à jour :** 21 Octobre 2026
+**Statut Global :** **Milestone 6 Terminé, Validé & Clôturé** 🚀
 
 ---
 
@@ -14,44 +14,43 @@
 | **Milestone 2** | **Identity + Authentication + JWT + Refresh Tokens** | 🟢 **Terminé** | 41 tests passés (Enregistrement, Login, JWT Access/Refresh, Rotation automatique, Détection de réutilisation/fraude, Logout, Migration Flyway V1). |
 | **Milestone 3** | **Authorization + Roles + Permissions + Contextual Memberships** | 🟢 **Terminé & Clôturé** | 110 tests passés (Pipeline Deny by Default, PermissionRegistry in-memory, Membership lifecycle, Isolation stricte cross-mosque, Évaluateur SpEL `@authz`, Migration Flyway V2 sur PostgreSQL 18.2). |
 | **Milestone 4** | **Users + Profiles & Credential Security** | 🟢 **Terminé & Clôturé** | 138 tests passés (UserProfile 1:1, Privacy-by-Design, DTOs Public/Private étanches, REST API `/me` et `/public`, Changement de mot de passe sécurisé avec révocation de session, Migration Flyway V3). |
-| **Milestone 5** | **Mosques + Local Hub Governance + Memberships** | 🟢 **Terminé & Clôturé** | **205 tests passés** (Entité `Mosque`, Flyway V4, DTOs Public/Private, API REST de recherche/géolocalisation, Gouvernance et adhésions locales `@authz.hasPermission`, Isolation cross-mosque étanche). |
-| **Milestone 6** | **Donations Multi-Ressources** | ⚪ À venir | Prochaine étape prioritaire. |
-| **Milestone 7** | **Volunteers + Skills** | ⚪ À venir | - |
+| **Milestone 5** | **Mosques + Local Hub Governance + Memberships** | 🟢 **Terminé & Clôturé** | 205 tests passés (Entité `Mosque`, Flyway V4, DTOs Public/Private, API REST de recherche/géolocalisation, Gouvernance et adhésions locales `@authz.hasPermission`, Isolation cross-mosque étanche). |
+| **Milestone 6** | **Donations Multi-Ressources & Partage Communautaire** | 🟢 **Terminé & Clôturé** | **304 tests passés** (Entité `Donation`, Flyway V5, DTOs Public/Private, Cycle de vie complet `DRAFT` $\rightarrow$ `AVAILABLE` $\rightarrow$ `RESERVED` $\rightarrow$ `COMPLETED`/`CANCELLED`, points relais mosquées vérifiées, isolation cross-mosque `@authz`, Privacy-by-Design). |
+| **Milestone 7** | **Volunteers + Skills** | ⚪ À venir | Prochaine étape prioritaire. |
 | **Milestone 8** | **Initiatives + Projects** | ⚪ À venir | - |
 | **Milestone 9** | **Impact + Reputation + Badges** | ⚪ À venir | - |
 
 ---
 
-## 🔍 Détail du Milestone 5 (Mosques & Local Hub Governance)
+## 🔍 Détail du Milestone 6 (Multi-Resource Donations & Resource Sharing)
 
 ### Sous-étapes & Commits :
-1. ✅ **M5.1 — Mosque Domain & Persistence** (`edb0357`) :
-   - Entité JPA `Mosque` (dérivant de `BaseEntity`, avec coordonnées `@Embedded GeoLocation`, contact, capacité, statut).
-   - Enum `MosqueStatus` (`PENDING_VERIFICATION`, `VERIFIED`, `REJECTED`, `INACTIVE`).
-   - Repository `MosqueRepository` avec pagination par statut, recherche insensible à la casse par ville, et filtrage par bounding box.
-   - Migration Flyway `V4__init_mosques_schema.sql` (table `mosques`, FKs vers `users(id)`, index sur statut, ville, localisation).
-2. ✅ **M5.2 — Mosque Service & DTOs** (`dc8ae03`) :
-   - DTOs d'enregistrement et mise à jour (`CreateMosqueRequest`, `UpdateMosqueRequest`).
-   - Séparation stricte des DTOs de réponse : `MosqueResponse` (authentifié / interne) vs `PublicMosqueResponse` (public, données d'administration masquées).
-   - Service métier `MosqueService` / `DefaultMosqueService` gérant la création sécurisée (démarrage forcé en `PENDING_VERIFICATION`), les transitions d'état et la recherche géographique.
-3. ✅ **M5.3 — Mosque REST API & Public Search** (`c6c3350`) :
-   - Endpoint authentifié `POST /api/v1/mosques` (créateur résolu depuis la session JWT).
-   - Endpoint authentifié `GET /api/v1/mosques/{id}` et `PUT /api/v1/mosques/{id}` protégés par `@authz.canManageMosque`.
-   - Endpoints publics `GET /api/v1/public/mosques` et `GET /api/v1/public/mosques/{id}` restreints aux seules mosquées `VERIFIED`.
+1. ✅ **M6.1 — Donation Domain & Persistence** (`9d6b693`) :
+   - Entité JPA `Donation` (héritant de `BaseEntity` avec verrouillage optimiste `@Version`, `@Embedded GeoLocation`).
+   - Enums : `DonationCategory` (9 catégories), `DonationStatus` (5 états), `ItemCondition`, `PickupMode`.
+   - Migration Flyway `V5__init_donations_schema.sql` (table `donations`, index sur statut, catégorie, ville, coordonnées, et clés étrangères vers `users` et `mosques`).
+   - Repository `DonationRepository` avec pagination par statut, filtrage par catégorie/ville et recherche par bounding box.
+2. ✅ **M6.2 — Donation Service & DTOs** (`619d7fd`) :
+   - DTOs d'enregistrement et mise à jour (`CreateDonationRequest`, `UpdateDonationRequest`, `ReserveDonationRequest`).
+   - Séparation stricte : `DonationResponse` (authentifié / interne) vs `PublicDonationResponse` (public, masquage complet de l'identité du donateur, bénéficiaire et coordonnées fines).
+   - Service métier `DonationService` / `DefaultDonationService` avec résolution du donateur depuis la session JWT.
+3. ✅ **M6.3 — Donation REST API & Public Discovery** (`d31cd05`) :
+   - `POST /api/v1/donations`, `GET /api/v1/donations/{id}`, `PUT /api/v1/donations/{id}`.
+   - `GET /api/v1/public/donations` et `GET /api/v1/public/donations/{id}` strictement réservés aux dons au statut `AVAILABLE` (404 Not Found pour les autres statuts).
    - Documentation OpenAPI complète (`@Tag`, `@Operation`, `@SecurityRequirement`).
-4. ✅ **M5.4 — Mosque Governance & Membership REST API** (`931c843`) :
-   - DTOs `AssignMosqueMemberRequest` et `MosqueMemberResponse`.
-   - Contrôleur `MosqueMembershipController` (`/api/v1/mosques/{mosqueId}/members`) pour lister, assigner et révoquer les membres locaux.
-   - Sécurisation via `@PreAuthorize("@authz.hasPermission(principal, 'MOSQUE_MANAGE_MEMBERS', 'MOSQUE', #mosqueId)")`.
-   - Réutilisation à 100% de `MembershipService` (M3) et validation anti-débordement cross-mosque.
-5. ✅ **M5.5 — Lifecycle Validation & Closure** :
-   - Test d'intégration bout-en-bout `MosqueLifecycleIntegrationTest` validant l'ensemble du cycle de vie et des frontières d'étanchéité.
-   - Suite complète : 205 tests passés avec succès (`mvn clean test`), 0 échec, 0 erreur.
+4. ✅ **M6.4 — Donation Lifecycle, Reservation & Governance** (`9d86034`) :
+   - DTO `CancelDonationRequest`.
+   - Endpoints `/api/v1/donations/{id}/publish`, `/reserve`, `/cancel-reservation`, `/complete`, `/cancel`.
+   - Règle de validation du relais mosquée : `MOSQUE_RELAY` exige que la mosquée associée existe et soit `VERIFIED`.
+   - Contrôle d'accès tridimensionnel M3 via `DONATION_MANAGE` et isolation cross-mosque étanche.
+5. ✅ **M6.5 — E2E Validation, Documentation & Milestone Closure** :
+   - Test d'intégration bout-en-bout `DonationLifecycleIntegrationTest` validant l'intégralité du parcours d'un don, de la création à la complétion.
+   - Suite complète : 304 tests passés avec succès (`mvn test`), 0 échec, 0 erreur.
 
 ---
 
 ## 🎯 Prochaine Étape Immédiate
-👉 **Milestone 6 : Multi-Resource Donations**
-- Modélisation des dons multi-ressources (`DonationItem`, catégories : argent, nourriture, vêtements, matériel, temps).
-- Gestion des points relais mosquée et des remises directes.
-- Intégration de la traçabilité et des autorisations M3 (`DONATION_CREATE`, `DONATION_MANAGE`, `DONATION_VERIFY`).
+👉 **Milestone 7 : Volunteers & Skills**
+- Taxonomie des compétences (`Skill`, `UserSkill`, niveaux de compétence).
+- Profil de bénévolat et disponibilités.
+- Moteur d'affectation et matching local des bénévoles.
