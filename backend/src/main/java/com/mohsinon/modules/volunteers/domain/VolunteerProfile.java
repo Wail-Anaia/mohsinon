@@ -37,6 +37,7 @@ import java.util.UUID;
 public class VolunteerProfile extends BaseEntity {
 
     public static final int MAX_BIO_LENGTH = 1000;
+    public static final int DEFAULT_TRAVEL_RADIUS_KM = 10;
 
     @Column(name = "user_id", nullable = false, unique = true)
     private UUID userId;
@@ -47,6 +48,9 @@ public class VolunteerProfile extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "availability", nullable = false, length = 30)
     private AvailabilityType availability = AvailabilityType.FLEXIBLE;
+
+    @Column(name = "travel_radius_km", nullable = false)
+    private Integer travelRadiusKm = DEFAULT_TRAVEL_RADIUS_KM;
 
     @Embedded
     @AttributeOverrides({
@@ -105,6 +109,21 @@ public class VolunteerProfile extends BaseEntity {
         this.availability = availability;
     }
 
+    public Integer getTravelRadiusKm() {
+        return travelRadiusKm;
+    }
+
+    public void setTravelRadiusKm(Integer travelRadiusKm) {
+        if (travelRadiusKm == null) {
+            this.travelRadiusKm = DEFAULT_TRAVEL_RADIUS_KM;
+            return;
+        }
+        if (travelRadiusKm <= 0) {
+            throw new IllegalArgumentException("Travel radius must be a positive integer");
+        }
+        this.travelRadiusKm = travelRadiusKm;
+    }
+
     public GeoLocation getLocation() {
         return location;
     }
@@ -130,7 +149,7 @@ public class VolunteerProfile extends BaseEntity {
             throw new IllegalArgumentException("Skill must not be null");
         }
         boolean exists = skills.stream()
-                .anyMatch(vs -> vs.getSkill().equals(skill));
+                .anyMatch(vs -> matchesSkill(vs, skill));
         if (exists) {
             throw new IllegalStateException("Skill " + skill.getName() + " is already associated with this profile");
         }
@@ -141,7 +160,23 @@ public class VolunteerProfile extends BaseEntity {
 
     public void removeSkill(Skill skill) {
         if (skill == null) return;
-        skills.removeIf(vs -> vs.getSkill().equals(skill));
+        skills.removeIf(vs -> matchesSkill(vs, skill));
+    }
+
+    public void removeSkill(UUID skillId) {
+        if (skillId == null) return;
+        skills.removeIf(vs -> vs.getSkill() != null && Objects.equals(vs.getSkill().getId(), skillId));
+    }
+
+    private boolean matchesSkill(VolunteerSkill vs, Skill skill) {
+        Skill candidate = vs.getSkill();
+        if (candidate == null) {
+            return false;
+        }
+        if (skill.getId() != null && candidate.getId() != null) {
+            return Objects.equals(candidate.getId(), skill.getId());
+        }
+        return Objects.equals(candidate.getName(), skill.getName());
     }
 
     @Override

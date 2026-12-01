@@ -140,8 +140,32 @@ class VolunteerDomainTest {
             assertThat(profile.getAvailability()).isEqualTo(AvailabilityType.FLEXIBLE);
             assertThat(profile.getBio()).isEqualTo("Passionate community volunteer with teaching experience");
             assertThat(profile.isActive()).isTrue();
+            assertThat(profile.getTravelRadiusKm()).isEqualTo(VolunteerProfile.DEFAULT_TRAVEL_RADIUS_KM);
             assertThat(profile.getLocation().getCity()).isEqualTo("Paris");
             assertThat(profile.getSkills()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Should validate travel radius invariants")
+        void shouldValidateTravelRadius() {
+            UUID userId = UUID.randomUUID();
+            VolunteerProfile profile = new VolunteerProfile(userId, AvailabilityType.FLEXIBLE);
+
+            assertThat(profile.getTravelRadiusKm()).isEqualTo(10);
+
+            profile.setTravelRadiusKm(25);
+            assertThat(profile.getTravelRadiusKm()).isEqualTo(25);
+
+            profile.setTravelRadiusKm(null);
+            assertThat(profile.getTravelRadiusKm()).isEqualTo(10);
+
+            assertThatThrownBy(() -> profile.setTravelRadiusKm(0))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("positive integer");
+
+            assertThatThrownBy(() -> profile.setTravelRadiusKm(-5))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("positive integer");
         }
 
         @Test

@@ -79,6 +79,7 @@ class VolunteerRepositoryTest {
         VolunteerProfile saved = volunteerProfileRepository.save(profile);
         assertThat(saved.getId()).isNotNull();
         assertThat(saved.getCreatedAt()).isNotNull();
+        assertThat(saved.getTravelRadiusKm()).isEqualTo(10);
 
         Optional<VolunteerProfile> found = volunteerProfileRepository.findByUserId(userId);
         assertThat(found).isPresent();
